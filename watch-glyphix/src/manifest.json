@@ -1,0 +1,22 @@
+{
+  "package": "ch.duartesantos.opengym",
+  "name": "openGym",
+  "versionName": "0.1.2",
+  "versionCode": 3,
+  "icon": "/assets/icon.png",
+  "permissions": [
+    { "name": "watch.permission.FOREGROUND_SERVICE" },
+    { "name": "watch.permission.DEVICE_INFO" }
+  ],
+  "config": {
+    "designWidth": 466
+  },
+  "features": [],
+  "router": {
+    "entry": "pages/main",
+    "pages": {
+      "pages/main": { "component": "index", "launchMode": "singleTask" },
+      "pages/settings": { "component": "index" }
+    }
+  }
+}

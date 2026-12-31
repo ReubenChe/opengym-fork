@@ -1,0 +1,1060 @@
+<template>
+  <div class="screen">
+    <scroll class="page" if="screen === 'home'">
+      <div class="top-row">
+        <p class="brand">openGym</p>
+        <div class="status" on:click="statusTap">
+          <p class="status-text">{{ linkText }}</p>
+        </div>
+      </div>
+
+      <div class="hero" if="hasWorkout" on:click="continueWorkout">
+        <p class="eyebrow">WORKOUT IN PROGRESS</p>
+        <p class="workout-name">{{ activeName }}</p>
+        <p class="hero-action">Continue</p>
+      </div>
+
+      <div class="streak" if="streakWeeks > 0">
+        <p class="streak-number">{{ streakWeeks }}</p>
+        <p class="streak-label">WEEK STREAK</p>
+      </div>
+
+      <div class="primary" if="hasToday" on:click="startToday">
+        <p class="primary-label">TODAY</p>
+        <p class="primary-name">{{ todayName }}</p>
+        <p class="primary-action">Start workout</p>
+      </div>
+
+      <div class="empty" if="!paired && !hasWorkout">
+        <p class="empty-title">Pair your watch</p>
+        <p class="muted">Enter your openGym server in Watch settings.</p>
+      </div>
+
+      <div class="primary" if="!paired && !hasWorkout" on:click="openSettings">
+        <p class="primary-label">FIRST SETUP</p>
+        <p class="primary-name">Watch settings</p>
+        <p class="primary-action">Pair watch</p>
+      </div>
+
+      <div class="empty" if="!hasToday && !hasWorkout && paired">
+        <p class="empty-title">No plan today</p>
+        <p class="muted">Start a routine on your phone.</p>
+      </div>
+
+      <div class="routine" for="routine in otherRoutines" on:click="startOther(routine)">
+        <p class="routine-name">{{ routine.name }}</p>
+        <p class="routine-action">Start</p>
+      </div>
+
+      <div class="text-button" if="paired" on:click="openSettings">
+        <p>Watch settings</p>
+      </div>
+      <div class="foot" if="!paired">
+        <p>{{ queuedText }}</p>
+      </div>
+    </scroll>
+
+    <div class="screen-inner" if="screen === 'set'">
+      <div class="top-row compact">
+        <div class="back" on:click="openMenu"><p>Back</p></div>
+        <p class="set-progress">{{ setProgress }}</p>
+      </div>
+      <p class="exercise-name">{{ exerciseName }}</p>
+      <p class="side-label" if="side">{{ side }} SIDE</p>
+
+      <div class="values">
+        <div class="value-tile focused" if="focused === 'w'" on:click="focusWeight">
+          <p class="value">{{ weightText }}</p>
+          <p class="value-label">{{ unit }}</p>
+        </div>
+        <div class="value-tile" if="focused !== 'w'" on:click="focusWeight">
+          <p class="value">{{ weightText }}</p>
+          <p class="value-label">{{ unit }}</p>
+        </div>
+        <div class="value-tile focused" if="focused === 'r'" on:click="focusReps">
+          <p class="value">{{ repsText }}</p>
+          <p class="value-label">REPS</p>
+        </div>
+        <div class="value-tile" if="focused !== 'r'" on:click="focusReps">
+          <p class="value">{{ repsText }}</p>
+          <p class="value-label">REPS</p>
+        </div>
+      </div>
+
+      <div class="steppers">
+        <div class="step" on:click="minusWeight"><p>-</p></div>
+        <div class="step" on:click="plusWeight"><p>+</p></div>
+        <div class="step" on:click="minusReps"><p>-</p></div>
+        <div class="step" on:click="plusReps"><p>+</p></div>
+      </div>
+
+      <div class="done" on:click="logSet">
+        <p>Done</p>
+      </div>
+      <p class="queue-warning" if="queueFull">Queue full: connect before adding more.</p>
+    </div>
+
+    <div class="screen-inner rest-screen" if="screen === 'rest'">
+      <p class="eyebrow">REST</p>
+      <p class="countdown">{{ restText }}</p>
+      <p class="next-label">NEXT</p>
+      <p class="next-name">{{ nextText }}</p>
+      <div class="rest-actions">
+        <div class="secondary" on:click="addRest"><p>+15</p></div>
+        <div class="primary-small" on:click="skipRest"><p>Skip</p></div>
+      </div>
+    </div>
+
+    <div class="screen-inner" if="screen === 'finish'">
+      <p class="eyebrow">WORKOUT</p>
+      <p class="finish-title">{{ finishTitle }}</p>
+      <div class="done" on:click="finishWorkout"><p>Finish and save</p></div>
+      <div class="secondary wide" on:click="continueWorkout"><p>Keep going</p></div>
+      <div class="danger" on:click="armDiscard">
+        <p>{{ discardLabel }}</p>
+      </div>
+    </div>
+
+    <div class="screen-inner" if="screen === 'summary'">
+      <p class="eyebrow">SAVED</p>
+      <p class="finish-title">{{ summaryName }}</p>
+      <p class="summary-line">{{ summaryDuration }}</p>
+      <p class="summary-line">{{ summarySets }}</p>
+      <p class="summary-line">{{ summaryVolume }}</p>
+      <div class="done" on:click="backHome"><p>Done</p></div>
+    </div>
+
+    <div class="menu-overlay" if="screen === 'menu'">
+      <p class="menu-title">{{ exerciseName }}</p>
+      <div class="secondary wide" on:click="skipSet"><p>Skip set</p></div>
+      <div class="secondary wide" on:click="showFinish"><p>Finish workout</p></div>
+      <div class="danger" on:click="armMenuDiscard"><p>{{ menuDiscardLabel }}</p></div>
+      <div class="text-button" on:click="closeMenu"><p>Cancel</p></div>
+    </div>
+
+    <div class="fatal" if="screen === 'fatal'">
+      <p class="fatal-title">openGym</p>
+      <p class="muted">{{ fatalText }}</p>
+      <div class="primary-small" on:click="openSettings"><p>Settings</p></div>
+    </div>
+  </div>
+</template>
+
+<script>
+import fetchSystem from '@system.fetch'
+import prompt from '@system.prompt'
+import router from '@system.router'
+import storage from '@system.storage'
+import vibrator from '@system.vibrator'
+
+import { DEFAULT_SERVER, POLL_MS, REQUEST_TIMEOUT_MS } from '../../config.js'
+import * as C from '../../common/protocol/session.js'
+import { createStore, exchange } from '../../common/protocol/store.js'
+
+const http = options => fetchSystem.fetch(options)
+
+function toast (message) {
+  try { prompt.showToast({ message, duration: 2000 }) } catch (e) {}
+}
+
+function buzz (mode) {
+  try { vibrator.vibrate({ mode }) } catch (e) {}
+}
+
+function setLabel (s) {
+  if (!s || !s.workout) return ''
+  const e = s.workout.entries[s.entryIndex]
+  if (!e) return ''
+  const si = C.setIndex(s, s.entryIndex)
+  return si == null ? e.name : (si + 1) + '/' + e.sets.length
+}
+
+export default {
+  data: {
+    screen: 'home',
+    linkText: 'Not paired',
+    paired: false,
+    queued: 0,
+    queuedText: '0 queued',
+    queueFull: false,
+    fatalText: '',
+    hasWorkout: false,
+    activeName: '',
+    streakWeeks: 0,
+    hasToday: false,
+    todayName: '',
+    otherRoutines: [],
+    exerciseName: '',
+    setProgress: '',
+    side: '',
+    weightText: '0',
+    repsText: '0',
+    unit: 'kg',
+    focused: 'w',
+    restText: '0:00',
+    nextText: '',
+    finishTitle: 'All sets done',
+    discardLabel: 'Discard',
+    menuDiscardLabel: 'Discard workout',
+    summaryName: '',
+    summaryDuration: '',
+    summarySets: '',
+    summaryVolume: '',
+  },
+
+  onInit () {
+    this.store = createStore(storage)
+    this.state = this.store.state
+    this.syncing = false
+    this.syncAgain = false
+    this.poll = null
+    this.restTimer = null
+    this.restEndsAt = 0
+    this.entryIndex = 0
+    this.setIndex = null
+    this.side = null
+    this.weightValue = 0
+    this.repsValue = 0
+    this.discardArmed = false
+    this.menuDiscardArmed = false
+    this.refresh()
+    this.openCurrent()
+  },
+
+  onShow () {
+    this.refresh()
+    this.syncNow()
+    this.startPolling()
+    this.restoreRest()
+  },
+
+  onHide () {
+    this.stopTimers()
+  },
+
+  onDestroy () {
+    this.stopTimers()
+  },
+
+  startPolling () {
+    if (this.poll) clearInterval(this.poll)
+    this.poll = setInterval(() => {
+      this.syncNow()
+      this.updateRest()
+    }, POLL_MS)
+  },
+
+  stopTimers () {
+    if (this.poll) clearInterval(this.poll)
+    if (this.restTimer) clearInterval(this.restTimer)
+    this.poll = null
+    this.restTimer = null
+  },
+
+  refresh () {
+    const s = this.state
+    const ready = s.ready || {}
+    const today = ready.today || null
+    this.paired = !!this.store.pair
+    this.queued = this.store.outbox.length
+    this.queuedText = this.queued + ' queued'
+    this.queueFull = this.store.full()
+    this.hasWorkout = !!s.workout
+    this.activeName = s.workout ? s.workout.name : ''
+    this.streakWeeks = s.streak ? s.streak.weeks : 0
+    this.hasToday = !!today
+    this.todayName = today ? today.name : ''
+    this.otherRoutines = (ready.others || []).map((routine, index) => ({
+      name: routine.name,
+      index,
+    }))
+    if (!this.paired) this.linkText = 'Not paired'
+    this.unit = s.unit || 'kg'
+  },
+
+  setLink (text, paired) {
+    this.linkText = text
+    this.paired = paired
+  },
+
+  statusTap () {
+    if (this.paired) this.syncNow()
+    else this.openSettings()
+  },
+
+  applyState (next) {
+    this.state = next
+    this.refresh()
+  },
+
+  async syncNow () {
+    if (this.syncing) {
+      this.syncAgain = true
+      return
+    }
+    if (!this.store.pair) {
+      this.setLink('Not paired', false)
+      return
+    }
+    this.syncing = true
+    try {
+      const result = await exchange(this.store, http, REQUEST_TIMEOUT_MS)
+      if (!result.ok) {
+        if (result.kind === 'unpaired') {
+          this.store.setPair(null)
+          this.setLink('Pair again', false)
+        } else {
+          this.setLink('Offline · ' + this.store.outbox.length, true)
+        }
+        return
+      }
+      if (result.json) {
+        this.applyState(this.store.state)
+        this.openCurrent()
+        this.restoreRest()
+      }
+      this.setLink('Synced', true)
+      this.queued = this.store.outbox.length
+    } finally {
+      this.syncing = false
+      if (this.syncAgain) {
+        this.syncAgain = false
+        setTimeout(() => this.syncNow(), 0)
+      }
+    }
+  },
+
+  startToday () {
+    const today = this.state.ready && this.state.ready.today
+    if (today) this.startRoutine(today)
+  },
+
+  startOther (routine) {
+    const others = this.state.ready && this.state.ready.others
+    if (others && others[routine.index]) this.startRoutine(others[routine.index])
+  },
+
+  startRoutine (routine) {
+    if (this.store.full()) {
+      toast('Event queue is full')
+      return
+    }
+    const now = Date.now()
+    const [next, ev] = C.start(this.state, routine, {
+      wid: C.makeId('watch', now),
+      at: now,
+      id: this.store.nextEventId(now),
+    })
+    if (!this.store.commit(next, ev)) {
+      toast('Could not save the start')
+      return
+    }
+    this.applyState(next)
+    this.entryIndex = 0
+    this.setIndex = null
+    this.side = null
+    this.openSet()
+    this.syncNow()
+  },
+
+  continueWorkout () {
+    if (!this.state.workout) return this.backHome()
+    this.openCurrent()
+    if (this.screen === 'finish') return
+    this.openSet()
+  },
+
+  openCurrent () {
+    if (!this.state.workout) {
+      this.screen = 'home'
+      return
+    }
+    let ei = Math.max(0, Math.min(this.state.workout.entries.length - 1, this.entryIndex || 0))
+    let si = C.setIndex(this.state, ei)
+    while (si == null && ei + 1 < this.state.workout.entries.length) {
+      ei++
+      si = C.setIndex(this.state, ei)
+    }
+    if (si == null) {
+      this.entryIndex = this.state.workout.entries.length
+      this.finishTitle = 'All sets done'
+      this.screen = 'finish'
+      return
+    }
+    this.entryIndex = ei
+    this.setIndex = si
+  },
+
+  openSet () {
+    const s = this.state
+    const workout = s.workout
+    if (!workout) return this.backHome()
+    this.openCurrent()
+    if (this.screen === 'finish') return
+    const e = workout.entries[this.entryIndex]
+    const row = e.sets[this.setIndex]
+    this.side = C.sideUp(row)
+    if (this.side && row.sides) {
+      const one = row.sides[this.side]
+      this.weightValue = one.w != null ? one.w : row.w
+      this.repsValue = one.r != null ? one.r : row.r
+    } else {
+      this.weightValue = row.w != null ? row.w : 0
+      this.repsValue = row.r != null ? row.r : 0
+    }
+    this.exerciseName = e.name
+    this.setProgress = (this.setIndex + 1) + '/' + e.sets.length
+    this.weightText = C.fmt(this.weightValue)
+    this.repsText = C.fmt(this.repsValue)
+    this.screen = 'set'
+  },
+
+  focusWeight () {
+    this.focused = 'w'
+  },
+
+  focusReps () {
+    this.focused = 'r'
+  },
+
+  currentExercise () {
+    return this.state.workout && this.state.workout.entries[this.entryIndex]
+  },
+
+  plusWeight () {
+    const e = this.currentExercise()
+    if (!e) return
+    this.weightValue = C.stepWeight(this.weightValue, C.stepOf(e, this.state.unit), 1)
+    this.weightText = C.fmt(this.weightValue)
+    this.focused = 'w'
+  },
+
+  minusWeight () {
+    const e = this.currentExercise()
+    if (!e) return
+    this.weightValue = C.stepWeight(this.weightValue, C.stepOf(e, this.state.unit), -1)
+    this.weightText = C.fmt(this.weightValue)
+    this.focused = 'w'
+  },
+
+  plusReps () {
+    this.repsValue = C.stepReps(this.repsValue, 1)
+    this.repsText = C.fmt(this.repsValue)
+    this.focused = 'r'
+  },
+
+  minusReps () {
+    this.repsValue = C.stepReps(this.repsValue, -1)
+    this.repsText = C.fmt(this.repsValue)
+    this.focused = 'r'
+  },
+
+  logSet () {
+    if (this.store.full()) {
+      toast('Queue full: connect before adding more')
+      return
+    }
+    const now = Date.now()
+    const [next, ev] = C.tick(this.state, {
+      ei: this.entryIndex,
+      si: this.setIndex,
+      side: this.side,
+      w: this.weightValue,
+      r: this.repsValue,
+      at: now,
+      id: this.store.nextEventId(now),
+    })
+    if (!ev) return
+    const [ni, rest] = C.next(next, this.entryIndex, this.setIndex)
+    const e = next.workout.entries[this.entryIndex]
+    const restSec = (e && e.restSec) || this.state.restSec || 0
+    if (rest && restSec > 0 && ni < next.workout.entries.length) {
+      const endsAt = now + restSec * 1000
+      ev.restEnd = endsAt
+      next.workout = { ...next.workout, rest: { endsAt, total: restSec } }
+      this.restEndsAt = endsAt
+    } else {
+      ev.restEnd = 0
+    }
+    if (!this.store.commit(next, ev)) {
+      toast('Could not save the set')
+      return
+    }
+    if (this.store.prefs.haptics !== false) buzz('short')
+    this.applyState(next)
+    this.entryIndex = ni >= next.workout.entries.length ? next.workout.entries.length : ni
+    this.setIndex = null
+    if (next.workout.rest) {
+      this.showRest()
+    } else {
+      this.openCurrent()
+      this.openSet()
+    }
+    this.syncNow()
+  },
+
+  openMenu () {
+    if (!this.state.workout) return this.backHome()
+    this.discardArmed = false
+    this.menuDiscardArmed = false
+    this.menuDiscardLabel = 'Discard workout'
+    this.screen = 'menu'
+  },
+
+  closeMenu () {
+    this.openSet()
+  },
+
+  skipSet () {
+    const next = C.skip(this.state, this.entryIndex, this.setIndex)
+    if (!this.store.commit(next)) return
+    const [ni] = C.next(next, this.entryIndex, this.setIndex)
+    this.applyState(next)
+    this.entryIndex = ni >= next.workout.entries.length ? next.workout.entries.length : ni
+    this.setIndex = null
+    this.openCurrent()
+    this.openSet()
+  },
+
+  showRest () {
+    const workout = this.state.workout
+    if (!workout || !workout.rest) return this.openSet()
+    this.restEndsAt = workout.rest.endsAt
+    this.nextText = this.nextLabel()
+    this.screen = 'rest'
+    this.updateRest()
+    if (!this.restTimer) this.restTimer = setInterval(() => this.updateRest(), 1000)
+  },
+
+  restoreRest () {
+    const workout = this.state.workout
+    if (!workout || !workout.rest || !workout.rest.endsAt) return
+    if (workout.rest.endsAt <= Date.now()) {
+      this.endRest(false)
+      return
+    }
+    this.showRest()
+  },
+
+  nextLabel () {
+    const s = this.state
+    if (!s.workout) return ''
+    let ei = this.entryIndex
+    let si = this.setIndex
+    const pair = C.next(s, ei, si)
+    ei = pair[0]
+    if (ei >= s.workout.entries.length) return 'Finish'
+    si = C.setIndex(s, ei)
+    if (si == null) return s.workout.entries[ei].name
+    const e = s.workout.entries[ei]
+    const row = e.sets[si]
+    return e.name + ' · ' + C.fmt(row.w) + ' × ' + C.fmt(row.r)
+  },
+
+  updateRest () {
+    if (this.screen !== 'rest' || !this.restEndsAt) return
+    const left = Math.max(0, Math.ceil((this.restEndsAt - Date.now()) / 1000))
+    this.restText = C.clock(left)
+    if (left <= 0) this.endRest(true)
+  },
+
+  endRest (remind) {
+    if (this.restTimer) clearInterval(this.restTimer)
+    this.restTimer = null
+    if (this.state.workout && this.state.workout.rest) {
+      const next = { ...this.state, workout: { ...this.state.workout, rest: null } }
+      this.store.commit(next)
+      this.applyState(next)
+    }
+    if (remind && this.store.prefs.haptics !== false) buzz('long')
+    this.openCurrent()
+    this.openSet()
+  },
+
+  addRest () {
+    if (!this.restEndsAt || !this.state.workout) return
+    this.restEndsAt += 15000
+    const next = {
+      ...this.state,
+      workout: {
+        ...this.state.workout,
+        rest: { endsAt: this.restEndsAt, total: this.state.workout.rest ? this.state.workout.rest.total : 0 },
+      },
+    }
+    this.store.commit(next)
+    this.applyState(next)
+    this.updateRest()
+    if (this.store.full()) return
+    const now = Date.now()
+    this.store.commit(this.state, {
+      id: this.store.nextEventId(now),
+      type: 'rest',
+      wid: this.state.workout.id || '',
+      endsAt: this.restEndsAt,
+      at: now,
+    })
+    this.syncNow()
+  },
+
+  skipRest () {
+    const wid = this.state.workout ? this.state.workout.id : ''
+    this.endRest(false)
+    if (!wid || this.store.full()) return
+    const now = Date.now()
+    this.store.commit(this.state, {
+      id: this.store.nextEventId(now),
+      type: 'rest',
+      wid,
+      endsAt: null,
+      at: now,
+    })
+    this.syncNow()
+  },
+
+  showFinish () {
+    this.finishTitle = this.setProgress === '' ? 'All sets done' : 'Finish workout?'
+    this.discardArmed = false
+    this.discardLabel = 'Discard'
+    this.screen = 'finish'
+  },
+
+  finishWorkout () {
+    if (this.store.full()) {
+      toast('Queue full: connect before finishing')
+      return
+    }
+    const now = Date.now()
+    const metrics = C.summary(this.state.workout, now)
+    const [next, ev] = C.finish(this.state, {
+      at: now,
+      id: this.store.nextEventId(now),
+      discard: false,
+    })
+    if (!ev || !this.store.commit(next, ev)) return
+    this.applyState(next)
+    this.summaryName = metrics.name
+    this.summaryDuration = C.clock(metrics.duration || 0)
+    this.summarySets = metrics.sets + ' working sets'
+    this.summaryVolume = C.fmt(Math.round(metrics.volume)) + ' ' + metrics.unit
+    this.screen = 'summary'
+    this.syncNow()
+  },
+
+  armDiscard () {
+    if (!this.discardArmed) {
+      this.discardArmed = true
+      this.discardLabel = 'Tap again to discard'
+      return
+    }
+    this.discardWorkout()
+  },
+
+  armMenuDiscard () {
+    if (!this.menuDiscardArmed) {
+      this.menuDiscardArmed = true
+      this.menuDiscardLabel = 'Tap again to discard'
+      return
+    }
+    this.discardWorkout()
+  },
+
+  discardWorkout () {
+    if (this.store.full()) {
+      toast('Queue full: connect before discarding')
+      return
+    }
+    const now = Date.now()
+    const [next, ev] = C.finish(this.state, {
+      at: now,
+      id: this.store.nextEventId(now),
+      discard: true,
+    })
+    if (!ev || !this.store.commit(next, ev)) return
+    this.applyState(next)
+    this.backHome()
+    this.syncNow()
+  },
+
+  backHome () {
+    this.screen = 'home'
+    this.discardArmed = false
+    this.menuDiscardArmed = false
+    this.setProgress = ''
+    this.exerciseName = ''
+    this.restEndsAt = 0
+    if (this.restTimer) clearInterval(this.restTimer)
+    this.restTimer = null
+  },
+
+  openSettings () {
+    router.push({ uri: 'pages/settings' })
+  },
+}
+</script>
+
+<style>
+.screen {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background-color: #000000;
+}
+.page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 48px 44px 36px 44px;
+}
+.screen-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 52px 45px 40px 45px;
+}
+.top-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 56px;
+}
+.top-row.compact {
+  height: 48px;
+}
+.brand {
+  color: #FFFFFF;
+  font-size: 27px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 104px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 19px;
+  background-color: #1C1C1E;
+}
+.status-text {
+  color: #A1A1A6;
+  font-size: 17px;
+}
+.hero {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 112px;
+  margin-top: 12px;
+  padding: 16px 20px;
+  border: 2px solid #A3E635;
+  border-radius: 18px;
+  background-color: #151A0D;
+}
+.eyebrow {
+  color: #A1A1A6;
+  font-size: 17px;
+}
+.workout-name,
+.primary-name,
+.routine-name {
+  color: #FFFFFF;
+  font-size: 29px;
+  max-lines: 2;
+  text-overflow: ellipsis;
+}
+.hero-action,
+.primary-action,
+.routine-action {
+  color: #A3E635;
+  font-size: 20px;
+}
+.streak {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  height: 52px;
+  margin-top: 8px;
+}
+.streak-number {
+  color: #A3E635;
+  font-size: 37px;
+  margin-right: 10px;
+}
+.streak-label {
+  color: #A1A1A6;
+  font-size: 16px;
+}
+.primary {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 116px;
+  margin-top: 8px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  background-color: #A3E635;
+}
+.primary .primary-label,
+.primary .primary-name,
+.primary .primary-action {
+  color: #0C0E12;
+}
+.primary-label {
+  font-size: 16px;
+}
+.routine {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: 72px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border-radius: 15px;
+  background-color: #1C1C1E;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 24px;
+  padding: 0 18px;
+}
+.empty-title,
+.finish-title,
+.fatal-title,
+.menu-title {
+  color: #FFFFFF;
+  font-size: 34px;
+  text-align: center;
+}
+.muted {
+  color: #A1A1A6;
+  font-size: 21px;
+  text-align: center;
+}
+.text-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 54px;
+  margin-top: 8px;
+}
+.text-button p {
+  color: #A1A1A6;
+  font-size: 20px;
+}
+.foot {
+  height: 32px;
+}
+.foot p,
+.queue-warning {
+  color: #FF9F0A;
+  font-size: 17px;
+  text-align: center;
+}
+.back {
+  display: flex;
+  align-items: center;
+  width: 72px;
+  height: 44px;
+}
+.back p,
+.set-progress {
+  color: #A1A1A6;
+  font-size: 20px;
+}
+.exercise-name {
+  width: 100%;
+  height: 64px;
+  margin-top: 8px;
+  color: #FFFFFF;
+  font-size: 30px;
+  text-align: center;
+  max-lines: 2;
+  text-overflow: ellipsis;
+}
+.side-label {
+  color: #FF9F0A;
+  font-size: 17px;
+}
+.values {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 136px;
+  margin-top: 8px;
+}
+.value-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  border: 2px solid #2C2C2E;
+  border-radius: 18px;
+  background-color: #151515;
+}
+.value-tile:first-child {
+  margin-right: 8px;
+}
+.value-tile.focused {
+  border: 2px solid #A3E635;
+}
+.value {
+  color: #FFFFFF;
+  font-size: 55px;
+}
+.value-label {
+  color: #A1A1A6;
+  font-size: 17px;
+}
+.steppers {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 58px;
+  margin-top: 8px;
+}
+.step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  margin-right: 6px;
+  border-radius: 14px;
+  background-color: #1C1C1E;
+}
+.step:last-child {
+  margin-right: 0;
+}
+.step p {
+  color: #FFFFFF;
+  font-size: 30px;
+}
+.done {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 72px;
+  margin-top: 12px;
+  border-radius: 22px;
+  background-color: #A3E635;
+}
+.done p {
+  color: #0C0E12;
+  font-size: 27px;
+}
+.rest-screen {
+  justify-content: center;
+}
+.countdown {
+  color: #FFFFFF;
+  font-size: 104px;
+}
+.next-label {
+  color: #A1A1A6;
+  font-size: 17px;
+}
+.next-name {
+  color: #FFFFFF;
+  font-size: 25px;
+  text-align: center;
+  max-lines: 2;
+}
+.rest-actions {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 66px;
+  margin-top: 22px;
+}
+.secondary,
+.primary-small,
+.danger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 62px;
+  margin-right: 8px;
+  border-radius: 18px;
+  background-color: #1C1C1E;
+}
+.secondary:last-child,
+.primary-small:last-child {
+  margin-right: 0;
+}
+.secondary p {
+  color: #FFFFFF;
+  font-size: 22px;
+}
+.primary-small {
+  background-color: #A3E635;
+}
+.primary-small p {
+  color: #0C0E12;
+  font-size: 22px;
+}
+.secondary.wide,
+.danger {
+  width: 100%;
+  margin-top: 10px;
+  margin-right: 0;
+}
+.danger {
+  background-color: #2A1515;
+}
+.danger p {
+  color: #FF453A;
+  font-size: 20px;
+}
+.summary-line {
+  color: #FFFFFF;
+  font-size: 24px;
+  margin-top: 5px;
+}
+.menu-overlay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 70px 52px 44px 52px;
+  background-color: #000000;
+}
+.fatal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 60px;
+}
+@media screen and (shape: circle) {
+  .page {
+    padding-left: 62px;
+    padding-right: 62px;
+  }
+  .screen-inner {
+    padding-left: 76px;
+    padding-right: 76px;
+  }
+}
+@media screen and (width < 400px) {
+  .value {
+    font-size: 46px;
+  }
+  .countdown {
+    font-size: 88px;
+  }
+}
+</style>

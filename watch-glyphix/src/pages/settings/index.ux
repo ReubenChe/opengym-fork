@@ -1,0 +1,462 @@
+<template>
+  <div class="screen" if="editing === ''">
+    <div class="head">
+      <div class="back" on:click="back"><p>Back</p></div>
+      <p class="title">Watch</p>
+    </div>
+
+    <div class="field" on:click="editServer">
+      <p class="field-label">SERVER</p>
+      <p class="field-value">{{ serverText }}</p>
+    </div>
+
+    <div class="field" on:click="editCode">
+      <p class="field-label">PAIR CODE</p>
+      <p class="field-value">{{ codeText }}</p>
+    </div>
+
+    <div class="pair" on:click="pair">
+      <p>{{ pairLabel }}</p>
+    </div>
+
+    <p class="hint" if="error">{{ error }}</p>
+    <p class="hint">Settings → Watch relay in openGym on your phone creates the 12-character code.</p>
+
+    <div class="row">
+      <p class="row-label">Rest haptics</p>
+      <div class="toggle" on:click="toggleHaptics"><p>{{ hapticsText }}</p></div>
+    </div>
+
+    <div class="unpair" if="paired" on:click="unpair">
+      <p>Unpair this watch</p>
+    </div>
+    <p class="version">openGym {{ version }} · {{ model }}</p>
+  </div>
+
+  <div class="keyboard-screen" if="editing !== ''">
+    <div class="keyboard-head">
+      <p class="keyboard-title">{{ editing === 'server' ? 'SERVER' : 'PAIR CODE' }}</p>
+      <div class="keyboard-done" on:click="finishInput"><p>Done</p></div>
+    </div>
+    <p class="input-value">{{ inputValue || inputPlaceholder }}</p>
+    <div class="key-row" for="row in keys">
+      <div class="key" for="key in row" on:click="press(key)">
+        <p>{{ key }}</p>
+      </div>
+    </div>
+    <div class="edit-actions">
+      <div class="edit-action" on:click="backspace"><p>Delete</p></div>
+      <div class="edit-action" on:click="cancelInput"><p>Cancel</p></div>
+    </div>
+  </div>
+</template>
+
+<script>
+import app from '@system.app'
+import fetchSystem from '@system.fetch'
+import prompt from '@system.prompt'
+import router from '@system.router'
+import storage from '@system.storage'
+import device from '@system.device'
+
+import { DEFAULT_SERVER, REQUEST_TIMEOUT_MS } from '../../config.js'
+import { createStore, exchange } from '../../common/protocol/store.js'
+import { cleanServer, redeemWatch } from '../../common/protocol/relay.js'
+
+const http = options => fetchSystem.fetch(options)
+
+function toast (message) {
+  try { prompt.showToast({ message, duration: 2000 }) } catch (e) {}
+}
+
+export default {
+  data: {
+    serverText: 'Not set',
+    codeText: 'Tap to enter',
+    pairLabel: 'Pair watch',
+    paired: false,
+    hapticsText: 'On',
+    error: '',
+    version: '',
+    model: '',
+    editing: '',
+    inputValue: '',
+    inputPlaceholder: '',
+    keys: [],
+  },
+
+  onInit () {
+    this.store = createStore(storage)
+    this.server = this.store.pair ? this.store.pair.server : cleanServer(DEFAULT_SERVER)
+    this.code = ''
+    this.busy = false
+    this.serverKeys = [
+      ['a', 'b', 'c', 'd', 'e'],
+      ['f', 'g', 'h', 'i', 'j'],
+      ['k', 'l', 'm', 'n', 'o'],
+      ['p', 'q', 'r', 's', 't'],
+      ['u', 'v', 'w', 'x', 'y'],
+      ['z', '0', '1', '2', '3'],
+      ['4', '5', '6', '7', '8'],
+      ['9', '.', '-', '/', ':'],
+    ]
+    const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    this.codeKeys = []
+    for (let i = 0; i < codeChars.length; i += 4) {
+      this.codeKeys.push(codeChars.slice(i, i + 4).split(''))
+    }
+    try {
+      const info = app.getInfo()
+      this.version = info && info.versionName ? info.versionName : '0.1.0'
+    } catch (e) {
+      this.version = '0.1.0'
+    }
+    try {
+      this.model = device.screenWidth + ' × ' + device.screenHeight
+    } catch (e) {
+      this.model = 'watch'
+    }
+    this.refresh()
+  },
+
+  refresh () {
+    this.paired = !!this.store.pair
+    this.serverText = this.server || 'Tap to set server'
+    this.codeText = this.code ? '••••-••••-••••' : 'Tap to enter'
+    this.pairLabel = this.paired ? 'Pair again' : 'Pair watch'
+    this.hapticsText = this.store.prefs.haptics === false ? 'Off' : 'On'
+  },
+
+  editServer () {
+    this.editing = 'server'
+    this.inputValue = this.server || cleanServer(DEFAULT_SERVER)
+    this.inputPlaceholder = 'gym.example.com'
+    this.keys = this.serverKeys
+    this.error = ''
+  },
+
+  editCode () {
+    this.editing = 'code'
+    this.inputValue = this.code
+    this.inputPlaceholder = '12 CHARACTERS'
+    this.keys = this.codeKeys
+    this.error = ''
+  },
+
+  press (key) {
+    if (this.editing === 'code') {
+      if (this.inputValue.length < 12) this.inputValue += key
+    } else if (this.inputValue.length < 96) {
+      this.inputValue += key
+    }
+  },
+
+  backspace () {
+    this.inputValue = this.inputValue.slice(0, -1)
+  },
+
+  cancelInput () {
+    this.editing = ''
+    this.inputValue = ''
+  },
+
+  finishInput () {
+    if (this.editing === 'server') {
+      const clean = cleanServer(this.inputValue)
+      if (!clean) {
+        this.error = 'Enter a server such as gym.example.com'
+        this.editing = ''
+        return
+      }
+      this.server = clean
+    } else if (this.editing === 'code') {
+      if (this.inputValue.length !== 12) {
+        this.error = 'The pairing code has 12 characters'
+        this.editing = ''
+        return
+      }
+      this.code = this.inputValue
+    }
+    this.editing = ''
+    this.inputValue = ''
+    this.error = ''
+    this.refresh()
+  },
+
+  async pair () {
+    if (this.busy) return
+    if (!this.server) return this.editServer()
+    if (!this.code) return this.editCode()
+    this.busy = true
+    this.error = ''
+    this.pairLabel = 'Pairing…'
+    const result = await redeemWatch({
+      http,
+      server: this.server,
+      code: this.code,
+      name: 'Glyphix watch',
+      timeout: REQUEST_TIMEOUT_MS,
+    })
+    this.busy = false
+    if (!result.ok) {
+      this.pairLabel = 'Pair watch'
+      this.error = result.kind === 'refused'
+        ? 'Code refused or expired'
+        : result.kind === 'away'
+          ? 'Server is unreachable'
+          : 'Check the server address'
+      return
+    }
+    if (!this.store.setPair(result.pair)) {
+      this.pairLabel = 'Pair watch'
+      this.error = 'Could not save the pairing'
+      return
+    }
+    this.code = ''
+    this.paired = true
+    const synced = await exchange(this.store, http, REQUEST_TIMEOUT_MS)
+    toast(synced.ok ? 'Watch paired' : 'Watch paired; sync pending')
+    router.back()
+  },
+
+  toggleHaptics () {
+    this.store.setPrefs({ haptics: this.store.prefs.haptics === false })
+    this.refresh()
+  },
+
+  unpair () {
+    this.store.setPair(null)
+    this.code = ''
+    this.refresh()
+    toast('Watch unpaired')
+  },
+
+  back () {
+    router.back()
+  },
+}
+</script>
+
+<style>
+.screen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 48px 48px 36px 48px;
+  background-color: #000000;
+}
+.head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 54px;
+}
+.back {
+  display: flex;
+  align-items: center;
+  width: 72px;
+  height: 44px;
+}
+.back p {
+  color: #A1A1A6;
+  font-size: 20px;
+}
+.title {
+  color: #FFFFFF;
+  font-size: 30px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 74px;
+  margin-top: 10px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background-color: #1C1C1E;
+}
+.field-label {
+  color: #A1A1A6;
+  font-size: 15px;
+}
+.field-value {
+  color: #FFFFFF;
+  font-size: 20px;
+  max-lines: 2;
+  text-overflow: ellipsis;
+}
+.pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 66px;
+  margin-top: 12px;
+  border-radius: 20px;
+  background-color: #A3E635;
+}
+.pair p {
+  color: #0C0E12;
+  font-size: 24px;
+}
+.hint {
+  color: #A1A1A6;
+  font-size: 16px;
+  margin-top: 8px;
+  text-align: center;
+  max-lines: 3;
+  text-overflow: ellipsis;
+}
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 66px;
+  margin-top: 10px;
+  padding: 0 15px;
+  border-radius: 16px;
+  background-color: #1C1C1E;
+}
+.row-label {
+  color: #FFFFFF;
+  font-size: 20px;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 42px;
+  border-radius: 21px;
+  background-color: #2C2C2E;
+}
+.toggle p {
+  color: #A3E635;
+  font-size: 18px;
+}
+.unpair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 56px;
+  margin-top: 8px;
+}
+.unpair p {
+  color: #FF453A;
+  font-size: 19px;
+}
+.version {
+  color: #6E6E73;
+  font-size: 14px;
+  text-align: center;
+  margin-top: 5px;
+}
+.keyboard-screen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 42px 48px 30px 48px;
+  background-color: #000000;
+}
+.keyboard-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 44px;
+}
+.keyboard-title {
+  color: #A1A1A6;
+  font-size: 17px;
+  margin-left: 24px;
+}
+.keyboard-done {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 74px;
+  height: 38px;
+  border-radius: 19px;
+  background-color: #A3E635;
+}
+.keyboard-done p {
+  color: #0C0E12;
+  font-size: 17px;
+}
+.input-value {
+  width: 100%;
+  height: 52px;
+  padding: 4px 8px;
+  color: #FFFFFF;
+  font-size: 20px;
+  text-align: center;
+  border-bottom: 2px solid #3A3A3C;
+  max-lines: 2;
+  text-overflow: ellipsis;
+}
+.key-row {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 34px;
+  margin-top: 4px;
+}
+.key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  height: 31px;
+  margin-right: 5px;
+  border-radius: 7px;
+  background-color: #1C1C1E;
+}
+.key:last-child {
+  margin-right: 0;
+}
+.key p {
+  color: #FFFFFF;
+  font-size: 17px;
+}
+.edit-actions {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 42px;
+  margin-top: 6px;
+}
+.edit-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  margin-right: 7px;
+  border-radius: 12px;
+  background-color: #2C2C2E;
+}
+.edit-action:last-child {
+  margin-right: 0;
+}
+.edit-action p {
+  color: #FFFFFF;
+  font-size: 16px;
+}
+@media screen and (shape: circle) {
+  .screen {
+    padding-left: 62px;
+    padding-right: 62px;
+  }
+  .keyboard-screen {
+    padding-left: 54px;
+    padding-right: 54px;
+  }
+}
+</style>

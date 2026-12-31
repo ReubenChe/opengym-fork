@@ -1,0 +1,10 @@
+{
+  "name": "opengym-cloudrun",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Single-container Cloud Run entrypoint + Firestore persistence bridge for openGym",
+  "dependencies": {
+    "@google-cloud/firestore": "^7.11.0"
+  }
+}
